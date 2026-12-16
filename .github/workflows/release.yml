@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false # Important: Don't cancel Mac/Win if Linux fails
       matrix:
-        os: [self-hosted, windows-latest, macos-latest]
+        os: [self-hosted, windows-latest, homelab-mac]
 
     steps:
       - name: Checkout Code
@@ -43,7 +43,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if [ "${{ matrix.os }}" = "macos-latest" ]; then
+          if [ "${{ matrix.os }}" = "homelab-mac" ]; then
             npm run build:mac
           elif [ "${{ matrix.os }}" = "windows-latest" ]; then
             npm run build:win
