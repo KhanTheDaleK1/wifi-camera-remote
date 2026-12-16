@@ -21,24 +21,17 @@
     "asmr"
   ],
   "author": {
-    "name": "Open Source",
-    "email": "support@example.com"
+    "name": "KhanTheDaleK1",
+    "email": "khanthedalek1@gmail.com"
   },
-  "maintainer": "Open Source <support@example.com>",
+  "maintainer": "KhanTheDaleK1 <khanthedalek1@gmail.com>",
   "license": "MIT",
   "type": "commonjs",
   "dependencies": {
     "express": "^4.21.2",
     "nosleep.js": "^0.12.0",
     "qrcode": "^1.5.4",
-    "socket.io": "^4.8.3"
-  },
-  "overrides": {
-    "tar": "^8.1.9",
-    "ws": "^8.23.2",
-    "glob": "^15.0.5",
-    "minimatch": "^11.0.13",
-    "semver": "^7.8.6"
+    "socket.io": "^4.8.4"
   },
   "devDependencies": {
     "electron": "^45.7.0",
@@ -67,7 +60,7 @@
       "icon": "public/icons/icon-512.png"
     },
     "linux": {
-      "maintainer": "support@example.com",
+      "maintainer": "khanthedalek1@gmail.com",
       "target": [
         "AppImage",
         "deb",
