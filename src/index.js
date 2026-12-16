@@ -7,6 +7,15 @@ const socketIo = require('socket.io');
 const os = require('os');
 const QRCode = require('qrcode');
 const androidLauncher = require('./android-launcher');
+const {
+    boundPort,
+    healthPayload,
+    listenWithRetry,
+    createGracefulShutdown,
+    registerGracefulShutdown
+} = require('./server-helpers');
+
+const startedAt = Date.now();
 
 const PORT = Number(process.env.PORT) || 0;
 const HTTP_PORT = Number(process.env.HTTP_PORT) || 0;
@@ -43,6 +52,15 @@ const io = socketIo(server, {
     transports: ['websocket', 'polling'] 
 });
 io.attach(httpServer);
+
+app.get('/healthz', (req, res) => {
+    res.json(healthPayload({
+        startedAt,
+        httpsServer: server,
+        httpServer,
+        uptimeSeconds: process.uptime()
+    }));
+});
 
 app.use(express.static(path.join(rootDir, 'public')));
 app.use('/recordings', express.static(path.join(rootDir, 'recordings')));
@@ -87,7 +105,8 @@ app.get('/network-info', async (req, res) => {
         }
     }
 
-    const url = `https://${HOST_IP}:${PORT}/camera.html`;
+    const boundHttpsPort = boundPort(server) || PORT;
+    const url = `https://${HOST_IP}:${boundHttpsPort}/camera.html`;
     try {
         const qr = await QRCode.toDataURL(url);
         res.json({ url, qr });
@@ -289,21 +308,32 @@ io.on('connection', (socket) => {
 
 // Start Server
 
-// Graceful EADDRINUSE handling
-const listenWithRetry = (server, port, host, label) => {
-    server.on('error', (e) => {
-        if (e.code === 'EADDRINUSE') {
-            console.error(`[Server] Port ${port} in use for ${label}, trying random port`);
-            server.listen(0, host);
-        } else {
-            console.error(`[Server] ${label} error:`, e);
-        }
-    });
-    server.listen(port, host, () => {
-        const addr = server.address();
-        console.log(`[Server] ${label} running on ${addr.address}:${addr.port}`);
-    });
-};
+const gracefulShutdown = createGracefulShutdown({
+    servers: [server, httpServer],
+    io,
+    uploadStreams,
+    exit: (code) => process.exit(code)
+});
 
-listenWithRetry(server, PORT, '0.0.0.0', 'HTTPS Studio Server');
-listenWithRetry(httpServer, HTTP_PORT, '0.0.0.0', 'HTTP Server');
+if (require.main === module) {
+    registerGracefulShutdown(gracefulShutdown);
+    listenWithRetry(server, PORT, '0.0.0.0', 'HTTPS Studio Server').catch((e) => {
+        console.error('[Server] HTTPS Studio Server failed to start:', e);
+    });
+    listenWithRetry(httpServer, HTTP_PORT, '0.0.0.0', 'HTTP Server').catch((e) => {
+        console.error('[Server] HTTP Server failed to start:', e);
+    });
+}
+
+module.exports = {
+    app,
+    server,
+    httpServer,
+    io,
+    uploadStreams,
+    primaryIpv4Address,
+    boundPort,
+    gracefulShutdown,
+    listenWithRetry,
+    startedAt
+};

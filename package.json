@@ -11,7 +11,7 @@
     "build:mac": "electron-builder --mac",
     "build:linux": "electron-builder --linux",
     "build:all": "electron-builder -wml",
-    "test": "node --check src/index.js && node --check src/android-launcher.js && node --check main.js && node --test test/"
+    "test": "node --check src/index.js && node --check src/server-helpers.js && node --check src/android-launcher.js && node --check main.js && node --test test/"
   },
   "keywords": [
     "camera",
