@@ -13,10 +13,11 @@ jobs:
   build:
     name: Build on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
+    if: matrix.os == 'self-hosted' || startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false # Important: Don't cancel Mac/Win if Linux fails
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [self-hosted, windows-latest, macos-latest]
 
     steps:
       - name: Checkout Code
@@ -29,7 +30,7 @@ jobs:
           cache: 'npm'
 
       - name: Install System Dependencies (Linux)
-        if: matrix.os == 'ubuntu-latest'
+        if: matrix.os == 'self-hosted'
         run: |
           sudo apt-get update
           sudo apt-get install -y libarchive-tools rpm ruby-dev
