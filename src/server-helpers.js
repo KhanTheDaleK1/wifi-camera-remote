@@ -1,5 +1,13 @@
 'use strict';
 
+function envPort(rawValue, fallback) {
+    if (rawValue === undefined || rawValue === null || rawValue === '') return fallback;
+    const parsed = Number(rawValue);
+    if (!Number.isFinite(parsed)) return fallback;
+    const int = Math.floor(parsed);
+    return int >= 0 && int <= 65535 ? int : fallback;
+}
+
 function boundPort(serverLike) {
     if (!serverLike || typeof serverLike.address !== 'function') return null;
     try {
@@ -189,6 +197,7 @@ function registerGracefulShutdown(shutdown, emitter = process) {
 }
 
 module.exports = {
+    envPort,
     boundPort,
     healthPayload,
     describeBoundPort,

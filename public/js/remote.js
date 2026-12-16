@@ -67,7 +67,7 @@ socket.on('camera-list', (cameras) => {
         }
     });
 
-    els.camSelect.innerHTML = uniqueCams.map(c => `<option value="${c.id}">${c.meta.name || c.id.substr(0,4)}</option>`).join('');
+    els.camSelect.innerHTML = uniqueCams.map(c => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.meta.name || c.id.substr(0,4))}</option>`).join('');
     
     if (uniqueCams.length > 0) {
         if (!activeCamId || !uniqueCams.find(c => c.id === activeCamId)) { 
@@ -108,7 +108,9 @@ function connectToCamera(id) {
     if (connectionTimeout) clearTimeout(connectionTimeout);
     connectionTimeout = setTimeout(() => {
         if (els.status.innerText === "Requesting Stream...") {
-            els.status.innerHTML = `Not Responding <button onclick="connectToCamera('${id}')" style="font-size:9px; padding:2px 4px;">Retry</button>`;
+            els.status.innerHTML = `Not Responding <button style="font-size:9px; padding:2px 4px;">Retry</button>`;
+            const retryBtn = els.status.querySelector('button');
+            if (retryBtn) retryBtn.onclick = () => connectToCamera(id);
             els.status.style.color = "#ff9f0a";
         }
     }, 8000);
@@ -203,7 +205,7 @@ socket.on('camera-candidate', (data) => {
 socket.on('camera-devices', (d) => {
     if (d.from !== activeCamId) return;
     console.log(`[Remote Debug] Available Lenses:`, d.payload.map(l => l.label));
-    els.lensSelect.innerHTML = d.payload.map(x => `<option value="${x.deviceId}">${x.label || 'Lens'}</option>`).join('');
+    els.lensSelect.innerHTML = d.payload.map(x => `<option value="${escapeHtml(x.deviceId)}">${escapeHtml(x.label || 'Lens')}</option>`).join('');
 });
 
 socket.on('camera-capabilities', (d) => {

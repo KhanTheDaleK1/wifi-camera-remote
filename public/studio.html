@@ -136,7 +136,7 @@
             card.style.borderColor = '#0a84ff';
             card.innerHTML = `
                 <div class="cam-header">
-                    <span style="color:#0a84ff;">${name || 'Remote Cam'}</span>
+                    <span style="color:#0a84ff;">${escapeHtml(name || 'Remote Cam')}</span>
                     <span>WIRELESS</span>
                 </div>
                 <div class="cam-preview">
@@ -145,9 +145,11 @@
                     </div>
                 </div>
                 <div class="cam-controls">
-                    <button class="btn btn-sm" onclick="window.open('remote.html?cam=${id}', '_blank')">CONTROL</button>
+                    <button class="btn btn-sm">CONTROL</button>
                 </div>
             `;
+            const controlBtn = card.querySelector('.cam-controls .btn');
+            if (controlBtn) controlBtn.onclick = () => window.open(`remote.html?cam=${encodeURIComponent(id)}`, '_blank');
             grid.insertBefore(card, grid.firstChild);
         }
 
@@ -178,17 +180,19 @@
             card.className = 'cam-card usb-cam';
             card.innerHTML = `
                 <div class="cam-header">
-                    <span>${name}</span>
+                    <span>${escapeHtml(name)}</span>
                     <span id="sid-${index}" style="font-family:monospace; color:#666;">OFF</span>
                 </div>
                 <div class="cam-preview">
                     <video id="vid-${index}" autoplay muted playsinline></video>
                 </div>
                 <div class="cam-controls">
-                    <button id="btn-${index}" class="btn btn-sm" onclick="toggleCamera(${index}, '${id}', '${name.replace(/'/g, "")}')">START HOSTING</button>
+                    <button id="btn-${index}" class="btn btn-sm">START HOSTING</button>
                     <button id="remote-btn-${index}" class="btn btn-sm hidden">REMOTE</button>
                 </div>
             `;
+            const hostBtn = card.querySelector(`#btn-${index}`);
+            if (hostBtn) hostBtn.onclick = () => toggleCamera(index, id, name);
             grid.appendChild(card);
         }
 
@@ -244,15 +248,19 @@
                         list.innerHTML = '<p>No recordings yet.</p>';
                         return;
                     }
-                    list.innerHTML = files.map(f => `
+                    list.innerHTML = files.map(f => {
+                        const safeName = escapeHtml(f.name);
+                        const safeHref = '/recordings/' + encodeURIComponent(f.name);
+                        return `
                         <div class="file-item">
                             <div>
-                                <div style="font-weight:bold; color:#0a84ff;">${f.name}</div>
+                                <div style="font-weight:bold; color:#0a84ff;">${safeName}</div>
                                 <div style="font-size:11px; color:#666;">${new Date(f.time).toLocaleString()}</div>
                             </div>
-                            <a href="/recordings/${f.name}" class="btn btn-sm" download>Download</a>
+                            <a href="${escapeHtml(safeHref)}" class="btn btn-sm" download>Download</a>
                         </div>
-                    `).join('');
+                    `;
+                    }).join('');
                 });
         }
 

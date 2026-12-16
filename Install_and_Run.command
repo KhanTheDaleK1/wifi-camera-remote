@@ -44,7 +44,9 @@ fi
 echo "========================================"
 echo "🚀 Starting Server..."
 echo "========================================"
-echo "   Host Hub:   http://localhost:3002/host.html"
+echo "   Studio Hub: http://localhost:3002/studio.html"
+echo "   Phone QR:   open http://localhost:3002/ and scan the QR code"
+echo "   OBS Feed:   http://localhost:3002/obs.html"
 echo "   OBS Dock:   http://localhost:3002/control.html"
 echo "========================================"
 

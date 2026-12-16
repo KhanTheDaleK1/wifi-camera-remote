@@ -8,6 +8,7 @@ const os = require('os');
 const QRCode = require('qrcode');
 const androidLauncher = require('./android-launcher');
 const {
+    envPort,
     boundPort,
     healthPayload,
     listenWithRetry,
@@ -17,8 +18,10 @@ const {
 
 const startedAt = Date.now();
 
-const PORT = Number(process.env.PORT) || 0;
-const HTTP_PORT = Number(process.env.HTTP_PORT) || 0;
+// Explicit `PORT=0`/`HTTP_PORT=0` (tests) still yields an ephemeral port;
+// unset/invalid falls back to the documented defaults instead of random ports.
+const PORT = envPort(process.env.PORT, 3001);
+const HTTP_PORT = envPort(process.env.HTTP_PORT, 3002);
 
 // First non-internal IPv4 address (replaces the vulnerable `ip` package;
 // GHSA-2p57-rm9w-gvfp has no fix). Mirrors ip.address() default behaviour.
@@ -38,11 +41,21 @@ const rootDir = path.join(__dirname, '..');
 
 // Ensure recordings directory exists
 const recDir = path.join(rootDir, 'recordings');
-if (!fs.existsSync(recDir)) fs.mkdirSync(recDir);
+if (!fs.existsSync(recDir)) fs.mkdirSync(recDir, { recursive: true });
+
+const certsDir = process.env.CERTS_DIR || path.join(rootDir, 'certs');
+const keyPath = path.join(certsDir, 'key.pem');
+const certPath = path.join(certsDir, 'cert.pem');
+if (!fs.existsSync(keyPath) || !fs.existsSync(certPath)) {
+    console.error(`[Server] Missing TLS certificates in ${certsDir}. ` +
+        `Generate them with: bash scripts/generate_cert.sh (or set CERTS_DIR).`);
+    console.error('[Server] Exiting — the HTTPS camera server (port 3001) cannot start without certs/key.pem and certs/cert.pem.');
+    process.exit(1);
+}
 
 const server = https.createServer({
-  key: fs.readFileSync(path.join(rootDir, 'certs', 'key.pem')),
-  cert: fs.readFileSync(path.join(rootDir, 'certs', 'cert.pem'))
+  key: fs.readFileSync(keyPath),
+  cert: fs.readFileSync(certPath)
 }, app);
 
 const httpServer = http.createServer(app);
@@ -317,12 +330,28 @@ const gracefulShutdown = createGracefulShutdown({
 
 if (require.main === module) {
     registerGracefulShutdown(gracefulShutdown);
-    listenWithRetry(server, PORT, '0.0.0.0', 'HTTPS Studio Server').catch((e) => {
+    const listenWithRetryPromiseHttps = listenWithRetry(server, PORT, '0.0.0.0', 'HTTPS Studio Server').catch((e) => {
         console.error('[Server] HTTPS Studio Server failed to start:', e);
     });
-    listenWithRetry(httpServer, HTTP_PORT, '0.0.0.0', 'HTTP Server').catch((e) => {
+    const listenWithRetryPromiseHttp = listenWithRetry(httpServer, HTTP_PORT, '0.0.0.0', 'HTTP Server').catch((e) => {
         console.error('[Server] HTTP Server failed to start:', e);
     });
+    // Android Auto-Launcher: only watch adb when ports are the documented defaults,
+    // so ephemeral test runs (PORT=0) don't spawn adb polling. Override with
+    // ANDROID_AUTO_LAUNCH=1/0.
+    const autoLaunchEnabled = process.env.ANDROID_AUTO_LAUNCH !== undefined
+        ? (process.env.ANDROID_AUTO_LAUNCH === '1' || process.env.ANDROID_AUTO_LAUNCH === 'true')
+        : (PORT !== 0 && HTTP_PORT !== 0);
+    if (autoLaunchEnabled) {
+        Promise.allSettled([
+            listenWithRetryPromiseHttps,
+            listenWithRetryPromiseHttp
+        ]).then(() => {
+            androidLauncher.httpsPort = boundPort(server) || PORT;
+            androidLauncher.httpPort = boundPort(httpServer) || HTTP_PORT;
+            androidLauncher.start();
+        });
+    }
 }
 
 module.exports = {

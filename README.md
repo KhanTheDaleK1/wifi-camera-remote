@@ -11,9 +11,16 @@ Turn your smartphones AND USB webcams into high-quality, wireless studio cameras
 1.  Double-click `Install_and_Run.command` in the project folder.
 2.  That's it! It will install dependencies, generate certificates, and launch the Studio Master Hub.
 
-**Windows:**
-1.  Ensure [Node.js](https://nodejs.org/) is installed.
-2.  Open a terminal in the project folder and run `npm start`.
+**Manual / Windows / Linux:**
+1.  Ensure [Node.js](https://nodejs.org/) v18+ is installed.
+2.  Install dependencies: `npm install`
+3.  Generate the self-signed TLS certs the phone camera page requires (HTTPS):
+    ```bash
+    bash scripts/generate_cert.sh   # macOS/Linux; on Windows use Git Bash or WSL
+    ```
+    This writes `certs/key.pem` + `certs/cert.pem` (git-ignored). Without them the
+    server exits with an explanatory error instead of crashing obscurely.
+4.  Run `npm start`.
 
 ## 💻 System Requirements
 
@@ -50,8 +57,19 @@ Turn your smartphones AND USB webcams into high-quality, wireless studio cameras
 ### 1. Launch the System
 Run `npm start` (or use the 1-Click script).
 - **Studio Master Hub:** `http://localhost:3002/studio.html` (Manage everything here)
+- **Landing / QR page:** `http://localhost:3002/` (scan the QR code from here)
 - **OBS Clean Feed:** `http://localhost:3002/obs.html`
 - **OBS Control Dock:** `http://localhost:3002/control.html`
+- **Phone camera:** `https://<host-ip>:3001/camera.html` (HTTPS is required for
+  `getUserMedia`; the self-signed cert will warn on first visit — accept it)
+
+Ports default to **3001 (HTTPS)** / **3002 (HTTP)**. Override with `PORT` /
+`HTTP_PORT` env vars; `PORT=0` requests an ephemeral port (used by tests). If a
+requested port is already in use the server falls back to a random free port
+and logs the actual bound port. Set `CERTS_DIR` to load certs from elsewhere.
+
+Health check: `GET /healthz` returns `{ ok, uptimeSeconds, ports: { https, http } }`
+(no secrets) on both servers.
 
 ### 2. Connect Phones
 - **Scan QR Code:** The Studio Hub displays a QR code. Scan it with your phone to connect instantly.
@@ -80,6 +98,21 @@ Go to **Docks > Custom Browser Docks...**
 **Using the Dock:**
 *   **Thumbnails:** Click any camera thumbnail to switch the Program View to that camera.
 *   **Controls:** Adjust zoom, focus, and trigger recordings directly from OBS.
+
+## Development
+
+```bash
+npm test   # node --check on server/main files + node:test smoke & regression suite (test/)
+```
+
+Tests boot the server on ephemeral ports (`PORT=0`, `HTTP_PORT=0`), exercise
+`/healthz`, `/network-info`, static serving, path-traversal and cert-exposure
+guards, graceful shutdown (SIGTERM → exit 0), HTML escaping of untrusted
+camera/file names, and the Android auto-launcher's adb argument safety.
+
+Desktop builds: `npm run build:mac` / `build:win` / `build:linux` (electron-builder).
+Android USB auto-launch watches `adb devices` and port-forwards 3001/3002 when a
+device connects; disable with `ANDROID_AUTO_LAUNCH=0`.
 
 ---
 Created by Evan Beechem
