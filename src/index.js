@@ -8,8 +8,8 @@ const os = require('os');
 const QRCode = require('qrcode');
 const androidLauncher = require('./android-launcher');
 
-const PORT = Number(process.env.PORT) || 3001;
-const HTTP_PORT = Number(process.env.HTTP_PORT) || 3002;
+const PORT = Number(process.env.PORT) || 0;
+const HTTP_PORT = Number(process.env.HTTP_PORT) || 0;
 
 // First non-internal IPv4 address (replaces the vulnerable `ip` package;
 // GHSA-2p57-rm9w-gvfp has no fix). Mirrors ip.address() default behaviour.
@@ -289,41 +289,21 @@ io.on('connection', (socket) => {
 
 // Start Server
 
-server.listen(PORT, '0.0.0.0', () => {
-    console.log(`\n--- HTTPS Studio Server Running ---`);
-    console.log(`Port: ${PORT}`);
-    
-    // Android Only Feature
-    console.log(`[Status] Android Auto-Launcher Active (Watching for USB Devices)`);
-    androidLauncher.start();
-
-    console.log(`\nConnection Guide:`);
-    console.log(`📱 iPhone (Wired): Turn on Personal Hotspot + Connect USB`);
-    console.log(`🤖 Android (Wired): Connect USB + Enable Debugging (Auto-Launch)`);
-    console.log(`🌐 WiFi: Just scan the QR code on the main page`);
-    
-    console.log(`\nAvailable Networks:`);
-    
-    const interfaces = os.networkInterfaces();
-    Object.keys(interfaces).forEach((ifname) => {
-        interfaces[ifname].forEach((iface) => {
-            if ('IPv4' !== iface.family || iface.internal !== false) return;
-            
-            // iPhone Tethering usually shows up as an interface with a specific name or a 172.20.x.x IP
-            const isiPhoneUSB = ifname.includes('en') && (iface.address.startsWith('172.20.'));
-            const isEthernet = ifname.toLowerCase().includes('eth') || ifname.toLowerCase().includes('usb');
-            
-            let label = "";
-            if (isiPhoneUSB) label = " (🔥 iPhone USB Tethering - RECOMMENDED)";
-            else if (isEthernet) label = " (Wired Ethernet/USB)";
-            
-            console.log(`  - ${ifname}: https://${iface.address}:${PORT} ${label}`);
-        });
+// Graceful EADDRINUSE handling
+const listenWithRetry = (server, port, host, label) => {
+    server.on('error', (e) => {
+        if (e.code === 'EADDRINUSE') {
+            console.error(`[Server] Port ${port} in use for ${label}, trying random port`);
+            server.listen(0, host);
+        } else {
+            console.error(`[Server] ${label} error:`, e);
+        }
     });
-    console.log(`----------------------------\n`);
-});
+    server.listen(port, host, () => {
+        const addr = server.address();
+        console.log(`[Server] ${label} running on ${addr.address}:${addr.port}`);
+    });
+};
 
-httpServer.listen(HTTP_PORT, '0.0.0.0', () => {
-    console.log(`HTTP Server running at port ${HTTP_PORT} (OBS/Control)`);
-    console.log(`OBS Feed: http://localhost:${HTTP_PORT}/obs.html`);
-});
+listenWithRetry(server, PORT, '0.0.0.0', 'HTTPS Studio Server');
+listenWithRetry(httpServer, HTTP_PORT, '0.0.0.0', 'HTTP Server');

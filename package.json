@@ -11,7 +11,7 @@
     "build:mac": "electron-builder --mac",
     "build:linux": "electron-builder --linux",
     "build:all": "electron-builder -wml",
-    "test": "node --check src/index.js && node --check src/android-launcher.js && node --check main.js && node test/server-smoke.test.js"
+    "test": "node --check src/index.js && node --check src/android-launcher.js && node --check main.js && node --test test/"
   },
   "keywords": [
     "camera",
@@ -33,9 +33,16 @@
     "qrcode": "^1.5.4",
     "socket.io": "^4.8.3"
   },
+  "overrides": {
+    "tar": "^8.1.9",
+    "ws": "^8.23.2",
+    "glob": "^15.0.5",
+    "minimatch": "^11.0.13",
+    "semver": "^7.8.6"
+  },
   "devDependencies": {
-    "electron": "^34.3.0",
-    "electron-builder": "^25.1.8",
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
     "wait-on": "^8.0.2"
   },
   "build": {

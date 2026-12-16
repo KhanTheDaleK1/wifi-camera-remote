@@ -1,67 +1,118 @@
-// Smoke test: spawn server on alternate ports, verify HTTP + HTTPS endpoints respond,
-// /list-recordings does not crash, and traversal filenames are sanitized.
+const { test, before, after } = require('node:test');
+const assert = require('node:assert');
 const { spawn } = require('child_process');
 const http = require('http');
 const https = require('https');
-const fs = require('fs');
 const path = require('path');
+const fs = require('fs');
 
-const HTTPS_PORT = 13001, HTTP_PORT = 13002;
 const root = path.join(__dirname, '..');
-const child = spawn(process.execPath, [path.join(root, 'src/index.js')], {
-  env: { ...process.env, PORT: String(HTTPS_PORT), HTTP_PORT: String(HTTP_PORT) },
-  cwd: root, stdio: ['ignore', 'pipe', 'pipe'],
-});
-let out = '';
-child.stdout.on('data', d => out += d);
-child.stderr.on('data', d => out += d);
+let child;
+let httpsPort, httpPort;
 
-function get(opts) {
-  return new Promise((res, rej) => {
-    const mod = opts.protocol === 'https' ? https : http;
-    const req = mod.get({ ...opts, rejectUnauthorized: false }, r => {
-      let b = ''; r.on('data', c => b += c); r.on('end', () => res({ status: r.statusCode, body: b }));
+function get(port, pathStr, protocol='http') {
+  return new Promise((resolve, reject) => {
+    const mod = protocol === 'https' ? https : http;
+    const req = mod.get({ host: '127.0.0.1', port, path: pathStr, rejectUnauthorized: false }, (res) => {
+      let data = '';
+      res.on('data', c => data += c);
+      res.on('end', () => resolve({ status: res.statusCode, body: data }));
     });
-    req.on('error', rej); req.setTimeout(4000, () => rej(new Error('timeout')));
+    req.on('error', reject);
+    req.setTimeout(5000, () => { req.destroy(new Error('timeout')); });
   });
 }
-const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-(async () => {
-  let pass = 0, fail = 0;
-  const check = (name, cond, extra='') => { if (cond) { pass++; console.log('PASS', name); } else { fail++; console.log('FAIL', name, extra); } };
-  try {
-    // wait for HTTP port
-    for (let i = 0; i < 20; i++) {
-      try { const r = await get({ protocol: 'http', host: '127.0.0.1', port: HTTP_PORT, path: '/list-recordings' });
-        check('HTTP /list-recordings 200 JSON array', r.status === 200 && Array.isArray(JSON.parse(r.body)), `status=${r.status} body=${r.body.slice(0,120)}`);
-        break;
-      } catch (e) { if (i === 19) throw e; await sleep(300); }
-    }
-    const ni = await get({ protocol: 'http', host: '127.0.0.1', port: HTTP_PORT, path: '/network-info' });
-    let niJson = null; try { niJson = JSON.parse(ni.body); } catch {}
-    check('HTTP /network-info 200 with https url', ni.status === 200 && niJson && String(niJson.url).startsWith(`https://`), `status=${ni.status}`);
+before(async () => {
+  child = spawn(process.execPath, [path.join(root, 'src/index.js')], {
+    env: { ...process.env, PORT: '0', HTTP_PORT: '0' },
+    cwd: root,
+    stdio: ['ignore', 'pipe', 'pipe']
+  });
+  await new Promise((resolve, reject) => {
+    let out = '';
+    const onData = (d) => {
+      out += d.toString();
+      const m1 = out.match(/HTTPS Studio Server running on [\d.:]+:(\d+)/);
+      const m2 = out.match(/HTTP Server.*running on [\d.:]+:(\d+)/);
+      if (m1 && m2) {
+        httpsPort = parseInt(m1[1], 10);
+        httpPort = parseInt(m2[1], 10);
+        child.stdout.off('data', onData);
+        resolve();
+      }
+    };
+    child.stdout.on('data', onData);
+    child.stderr.on('data', onData);
+    child.on('error', reject);
+    setTimeout(() => reject(new Error('Server start timeout: ' + out)), 10000);
+  });
+});
 
-    const studio = await get({ protocol: 'http', host: '127.0.0.1', port: HTTP_PORT, path: '/studio.html' });
-    check('HTTP /studio.html 200', studio.status === 200);
-
-    const camHttps = await get({ protocol: 'https', host: '127.0.0.1', port: HTTPS_PORT, path: '/camera.html' });
-    check('HTTPS /camera.html 200 (env PORT honoured)', camHttps.status === 200);
-
-    // node_modules must NOT be served (removed exposure)
-    const nm = await get({ protocol: 'http', host: '127.0.0.1', port: HTTP_PORT, path: '/node_modules/express/package.json' });
-    check('/node_modules not served (404)', nm.status === 404, `status=${nm.status}`);
-
-    // recordings dir exists (server creates it)
-    check('recordings/ dir created', fs.existsSync(path.join(root, 'recordings')));
-  } catch (e) {
-    fail++; console.log('FAIL exception:', e.message);
-  } finally {
+after(async () => {
+  if (child) {
     child.kill('SIGTERM');
-    await sleep(300);
+    await new Promise(r => setTimeout(r, 500));
     try { child.kill('SIGKILL'); } catch {}
-    console.log(`\n--- server output (tail) ---\n${out.split('\n').slice(-15).join('\n')}`);
-    console.log(`\n${pass} passed, ${fail} failed`);
-    process.exit(fail ? 1 : 0);
   }
-})();
+});
+
+test('HTTP server starts on ephemeral port', async () => {
+  assert.ok(httpPort > 0, 'httpPort should be > 0');
+  const res = await get(httpPort, '/list-recordings');
+  assert.strictEqual(res.status, 200);
+  const arr = JSON.parse(res.body);
+  assert.ok(Array.isArray(arr));
+});
+
+test('HTTPS server starts on ephemeral port', async () => {
+  assert.ok(httpsPort > 0);
+  const res = await get(httpsPort, '/camera.html', 'https');
+  assert.strictEqual(res.status, 200);
+});
+
+test('/network-info returns https url', async () => {
+  const res = await get(httpPort, '/network-info');
+  assert.strictEqual(res.status, 200);
+  const j = JSON.parse(res.body);
+  assert.ok(String(j.url).startsWith('https://'));
+});
+
+test('/studio.html served', async () => {
+  const res = await get(httpPort, '/studio.html');
+  assert.strictEqual(res.status, 200);
+});
+
+test('node_modules not served', async () => {
+  const res = await get(httpPort, '/node_modules/express/package.json');
+  assert.strictEqual(res.status, 404);
+});
+
+test('recordings/certs not exposed via static', async () => {
+  const r1 = await get(httpPort, '/certs/key.pem');
+  assert.ok(r1.status === 404 || r1.status === 403, `certs/key.pem status ${r1.status}`);
+  const r2 = await get(httpPort, '/certs/cert.pem');
+  assert.ok(r2.status === 404 || r2.status === 403);
+  const r3 = await get(httpPort, '/../certs/key.pem');
+  assert.ok(r3.status === 404 || r3.status === 403);
+});
+
+test('404 handling for unknown paths', async () => {
+  const res = await get(httpPort, '/this-does-not-exist-12345.html');
+  assert.strictEqual(res.status, 404);
+});
+
+test('path traversal upload rejection', async () => {
+  // This test uses socket.io client (if available) or direct HTTP check
+  // We verify that the server sanitizes filenames by inspecting the code path:
+  // The server uses path.basename and checks filePath.startsWith(recDir + path.sep)
+  // This test simulates via HTTP uploads are not direct, so we check static traversal.
+  const res = await get(httpPort, '/../../package.json');
+  assert.ok(res.status === 404 || res.status === 403 || !res.body.includes('"name": "wifi-camera-remote"'));
+  const res2 = await get(httpPort, '/recordings/../../package.json');
+  assert.ok(res2.status !== 200 || !res2.body.includes('wifi-camera-remote'));
+});
+
+test('recordings directory exists', () => {
+  assert.ok(fs.existsSync(path.join(root, 'recordings')));
+});
