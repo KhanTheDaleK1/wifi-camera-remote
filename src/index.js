@@ -4,12 +4,24 @@ const express = require('express');
 const https = require('https');
 const http = require('http');
 const socketIo = require('socket.io');
-const ip = require('ip');
+const os = require('os');
 const QRCode = require('qrcode');
 const androidLauncher = require('./android-launcher');
 
-const PORT = 3001;
-const HTTP_PORT = 3002;
+const PORT = Number(process.env.PORT) || 3001;
+const HTTP_PORT = Number(process.env.HTTP_PORT) || 3002;
+
+// First non-internal IPv4 address (replaces the vulnerable `ip` package;
+// GHSA-2p57-rm9w-gvfp has no fix). Mirrors ip.address() default behaviour.
+function primaryIpv4Address() {
+    const interfaces = os.networkInterfaces();
+    for (const ifname of Object.keys(interfaces)) {
+        for (const iface of interfaces[ifname] || []) {
+            if (iface.family === 'IPv4' && !iface.internal) return iface.address;
+        }
+    }
+    return '127.0.0.1';
+}
 const app = express();
 
 // Path to project root
@@ -33,7 +45,6 @@ const io = socketIo(server, {
 io.attach(httpServer);
 
 app.use(express.static(path.join(rootDir, 'public')));
-app.use('/node_modules', express.static(path.join(rootDir, 'node_modules')));
 app.use('/recordings', express.static(path.join(rootDir, 'recordings')));
 
 app.use(function(req, res, next) {
@@ -45,17 +56,22 @@ app.use(function(req, res, next) {
 app.get('/list-recordings', (req, res) => {
     console.log('[API] /list-recordings requested');
     fs.readdir(recDir, (err, files) => {
-        if (err) return res.status(500).send(err);
-        // Filter out hidden files and sort by date (newest first)
-        const sorted = files.filter(f => !f.startsWith('.'))
-            .map(f => ({ name: f, time: fs.statSync(path.join(recDir, f)).mtime.getTime() }))
-            .sort((a, b) => b.time - a.time);
+        if (err) return res.status(500).json({ error: err.message });
+        const sorted = [];
+        for (const f of files) {
+            if (f.startsWith('.')) continue;
+            try {
+                const st = fs.statSync(path.join(recDir, f));
+                if (st.isFile()) sorted.push({ name: f, time: st.mtime.getTime() });
+            } catch (e) { /* file vanished between readdir and stat; skip it */ }
+        }
+        sorted.sort((a, b) => b.time - a.time);
         res.json(sorted);
     });
 });
 
 app.get('/network-info', async (req, res) => {
-    let HOST_IP = process.env.HOST_IP || ip.address();
+    let HOST_IP = process.env.HOST_IP || primaryIpv4Address();
     
     // Auto-detect and prioritize iPhone USB Tethering IP
     const interfaces = os.networkInterfaces();
@@ -90,15 +106,22 @@ io.on('connection', (socket) => {
     console.log(`[Server] Connected: ${socket.id} from ${clientIp}`);
 
     // --- Tethered Upload Handlers ---
-    socket.on('start-upload', ({ filename }, ack) => {
+    socket.on('start-upload', (arg, ack) => {
+        const filename = arg && arg.filename;
         try {
-            const filePath = path.join(recDir, path.basename(filename)); // Sanitize filename
-            if (!filePath.startsWith(recDir)) {
+            if (!filename || typeof filename !== 'string') throw new Error("Invalid filename");
+            // Close any previous stream for this socket before overwriting the map entry.
+            const prev = uploadStreams.get(socket.id);
+            if (prev) { prev.stream.end(); uploadStreams.delete(socket.id); }
+            const safeName = path.basename(filename);
+            const filePath = path.join(recDir, safeName); // Sanitize filename
+            if (!safeName || filePath === recDir || !filePath.startsWith(recDir + path.sep)) {
                 throw new Error("Invalid filename");
             }
             const stream = fs.createWriteStream(filePath);
-            uploadStreams.set(socket.id, { stream, filename });
-            console.log(`[Upload] Started streaming: ${filename}`);
+            stream.on('error', (err) => console.error(`[Upload] Stream error for ${safeName}: ${err.message}`));
+            uploadStreams.set(socket.id, { stream, filename: safeName });
+            console.log(`[Upload] Started streaming: ${safeName}`);
             if (ack) ack({ success: true });
         } catch (e) {
             console.error(`[Upload] Start failed: ${e.message}`);
@@ -252,6 +275,12 @@ io.on('connection', (socket) => {
 
     socket.on('disconnect', () => {
         console.log('[Server] Disconnected:', socket.id);
+        const active = uploadStreams.get(socket.id);
+        if (active) {
+            active.stream.end();
+            uploadStreams.delete(socket.id);
+            console.warn(`[Upload] Stream closed on disconnect: ${active.filename}`);
+        }
         if (socket.cameraMeta) {
             io.to('remote').emit('camera-left', { id: socket.id });
         }
@@ -259,7 +288,6 @@ io.on('connection', (socket) => {
 });
 
 // Start Server
-const os = require('os');
 
 server.listen(PORT, '0.0.0.0', () => {
     console.log(`\n--- HTTPS Studio Server Running ---`);

@@ -11,7 +11,7 @@
     "build:mac": "electron-builder --mac",
     "build:linux": "electron-builder --linux",
     "build:all": "electron-builder -wml",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "node --check src/index.js && node --check src/android-launcher.js && node --check main.js && node test/server-smoke.test.js"
   },
   "keywords": [
     "camera",
@@ -29,7 +29,6 @@
   "type": "commonjs",
   "dependencies": {
     "express": "^4.21.2",
-    "ip": "^2.0.1",
     "nosleep.js": "^0.12.0",
     "qrcode": "^1.5.4",
     "socket.io": "^4.8.3"

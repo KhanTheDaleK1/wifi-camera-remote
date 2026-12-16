@@ -6,3 +6,7 @@ cert.pem
 certs/GEMINI.md
 GEMINI.md
 dist/
+recordings/*
+!recordings/.gitkeep
+certs/*
+!certs/.gitkeep
