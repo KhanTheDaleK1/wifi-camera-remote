@@ -92,7 +92,10 @@ io.on('connection', (socket) => {
     // --- Tethered Upload Handlers ---
     socket.on('start-upload', ({ filename }, ack) => {
         try {
-            const filePath = path.join(recDir, filename);
+            const filePath = path.join(recDir, path.basename(filename)); // Sanitize filename
+            if (!filePath.startsWith(recDir)) {
+                throw new Error("Invalid filename");
+            }
             const stream = fs.createWriteStream(filePath);
             uploadStreams.set(socket.id, { stream, filename });
             console.log(`[Upload] Started streaming: ${filename}`);
